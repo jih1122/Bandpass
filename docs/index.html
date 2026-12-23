@@ -1,0 +1,422 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b1120" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="BandPass 200D" />
+  <title>BandPass 200D · TQQQ 신호 & 매매일지</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="apple-touch-icon" href="./icon-192.png" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="topbar-title">
+        <img src="./icon.svg" alt="BandPass 200D" />
+        <div>
+          <h1>BandPass 200D</h1>
+          <span class="topbar-sub num" id="header-date">데이터 불러오는 중...</span>
+        </div>
+      </div>
+      <button type="button" class="icon-btn" id="btn-refresh" aria-label="신호 새로고침" title="최신 신호 새로고침">↻</button>
+    </header>
+
+    <div id="status-banner" class="banner hidden"></div>
+
+    <!-- TAB 1: 신호 -->
+    <main id="tab-signal" class="tab-panel active">
+      <div id="empty-holdings-banner" class="banner info hidden">
+        <span>현재 등록된 보유 내역이 없습니다. 기존 잔고를 입력하면 20% 데드밴드 매매 판정이 활성화됩니다.</span>
+        <button type="button" class="btn btn-primary btn-sm" id="btn-go-init">입력</button>
+      </div>
+
+      <section class="card hero-card action-hold" id="hero-card">
+        <div class="hero-kicker">
+          <span id="hero-rule-label">Daily + 20% Deadband 판정</span>
+          <span class="badge neutral" id="hero-zone-badge">대기</span>
+        </div>
+        <div class="hero-action" id="hero-action-text">불러오는 중...</div>
+        <p class="hero-reason" id="hero-reason-text">최신 QQQ 200일선 이격도 신호를 확인하고 있습니다.</p>
+
+        <div class="hero-metrics">
+          <div class="metric-box">
+            <div class="metric-label">현재 비중</div>
+            <div class="metric-val num" id="hero-w-cur">-</div>
+            <div class="metric-sub">TQQQ</div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-label">목표 비중</div>
+            <div class="metric-val num" id="hero-w-tgt">-</div>
+            <div class="metric-sub">100-105-112-117</div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-label">비중 괴리</div>
+            <div class="metric-val num" id="hero-w-diff">-</div>
+            <div class="metric-sub" id="hero-db-sub">기준 ±20%p</div>
+          </div>
+        </div>
+
+        <div class="inline-deposit">
+          <label for="preview-deposit">추가 입금 예정 ($)</label>
+          <input id="preview-deposit" type="number" inputmode="decimal" min="0" step="10" value="0" placeholder="0" />
+        </div>
+
+        <div class="order-preview num" id="order-preview">
+          <div class="order-preview-row">
+            <span class="muted">권장 액션</span>
+            <strong id="order-summary">-</strong>
+          </div>
+          <div class="order-preview-row">
+            <span class="muted">예상 수량 (TQQQ 종가 기준)</span>
+            <span id="order-shares">-</span>
+          </div>
+          <div class="order-preview-row">
+            <span class="muted">외화수시RP 변동 (수수료 포함)</span>
+            <span id="order-cash">-</span>
+          </div>
+        </div>
+
+        <button type="button" class="btn btn-primary" id="btn-go-log">체결 내역 기록하기 →</button>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title">내 포트폴리오 요약</h2>
+          <span class="small muted num" id="portfolio-total-label">총 자산 -</span>
+        </div>
+        <div class="kv-grid-2">
+          <div class="stat-tile">
+            <div class="label">TQQQ 보유</div>
+            <div class="val num" id="pf-tqqq-val">$0.00</div>
+            <div class="sub num" id="pf-tqqq-sub">0주 · 비중 0.0%</div>
+          </div>
+          <div class="stat-tile">
+            <div class="label">외화수시RP (USD)</div>
+            <div class="val num" id="pf-cash-val">$0.00</div>
+            <div class="sub num" id="pf-cash-sub">비중 0.0%</div>
+          </div>
+          <div class="stat-tile">
+            <div class="label">TQQQ 평가손익</div>
+            <div class="val num" id="pf-unreal-val">$0.00</div>
+            <div class="sub num" id="pf-avg-cost">평단가 -</div>
+          </div>
+          <div class="stat-tile">
+            <div class="label" id="pf-realized-label">올해 실현손익</div>
+            <div class="val num" id="pf-realized-val">$0.00</div>
+            <div class="sub num" id="pf-rp-interest">RP이자 누적 $0.00</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title">QQQ 200D SMA 이격도 신호</h2>
+          <span class="small muted num" id="sig-streak">-</span>
+        </div>
+        <div class="kv-grid-2">
+          <div class="stat-tile">
+            <div class="label">QQQ 종가 (SMA200)</div>
+            <div class="val num" id="sig-qqq-close">-</div>
+            <div class="sub num" id="sig-qqq-sub">SMA200 -</div>
+          </div>
+          <div class="stat-tile">
+            <div class="label">200D 이격도 (100=선상)</div>
+            <div class="val num" id="sig-disp">-</div>
+            <div class="sub num" id="sig-disp-sub">전일 대비 -</div>
+          </div>
+        </div>
+
+        <div class="band-meter-wrap">
+          <div class="band-meter-bar" id="band-meter-bar">
+            <div class="band-seg floor" style="width: 18.5%;"></div>
+            <div class="band-seg ramp" style="width: 18.5%;"></div>
+            <div class="band-seg full" style="width: 26.0%;"></div>
+            <div class="band-seg ramp" style="width: 18.5%;"></div>
+            <div class="band-seg cap" style="width: 18.5%;"></div>
+            <div class="band-pin" id="band-pin" style="left: 50%;"></div>
+          </div>
+          <div class="band-ticks num">
+            <span style="left: 18.5%;">100</span>
+            <span style="left: 37.0%;">105</span>
+            <span style="left: 63.0%;">112</span>
+            <span style="left: 81.5%;">117</span>
+          </div>
+        </div>
+
+        <div class="small muted" style="display:flex;justify-content:space-between;margin-top:4px;">
+          <span>TQQQ 직전 종가: <strong class="num" id="sig-tqqq-close" style="color:var(--text);">-</strong></span>
+          <span id="sig-tqqq-chg" class="num">-</span>
+        </div>
+
+        <div class="boundary-grid" id="boundary-grid"></div>
+      </section>
+    </main>
+
+    <!-- TAB 2: 차트 -->
+    <main id="tab-chart" class="tab-panel">
+      <div class="range-row" id="range-row">
+        <button type="button" class="pill-btn" data-range="126">6M</button>
+        <button type="button" class="pill-btn active" data-range="252">1Y</button>
+        <button type="button" class="pill-btn" data-range="756">3Y</button>
+        <button type="button" class="pill-btn" data-range="0">ALL</button>
+      </div>
+
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title">QQQ 200D 이격도 & 대역 (100-105-112-117)</h2>
+          <span class="small muted">▲매수 ▼매도</span>
+        </div>
+        <div class="chart-box tall">
+          <canvas id="chart-disparity"></canvas>
+          <div class="chart-tooltip num hidden" id="tt-disparity"></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title" id="chart2-title">이론 목표 비중 (TQQQ %)</h2>
+          <button type="button" class="btn btn-sm" id="btn-toggle-chart2">QQQ/SMA 보기</button>
+        </div>
+        <div class="chart-box">
+          <canvas id="chart-secondary"></canvas>
+          <div class="chart-tooltip num hidden" id="tt-secondary"></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title">최근 30거래일 신호</h2>
+          <span class="small muted">최신순</span>
+        </div>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>날짜</th>
+                <th>QQQ</th>
+                <th>SMA200</th>
+                <th>이격도</th>
+                <th>목표%</th>
+                <th>TQQQ</th>
+              </tr>
+            </thead>
+            <tbody id="recent-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <!-- TAB 3: 매매일지 -->
+    <main id="tab-log" class="tab-panel">
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title" id="form-card-title">체결 내역 기록</h2>
+          <button type="button" class="btn btn-sm hidden" id="btn-cancel-edit">수정 취소</button>
+        </div>
+
+        <div class="seg-group" id="entry-type-group">
+          <button type="button" class="seg-btn active" data-type="buy">TQQQ 매수</button>
+          <button type="button" class="seg-btn" data-type="sell">TQQQ 매도</button>
+          <button type="button" class="seg-btn" data-type="cash">외화RP</button>
+          <button type="button" class="seg-btn" data-type="init">초기 잔고</button>
+        </div>
+
+        <form id="ledger-form" class="form-grid" novalidate>
+          <div class="form-field">
+            <label for="f-date">날짜</label>
+            <input id="f-date" type="date" required />
+          </div>
+
+          <!-- buy / sell fields -->
+          <div class="form-field field-trade">
+            <label for="f-shares">수량 (주)</label>
+            <input id="f-shares" type="number" inputmode="decimal" step="any" min="0" placeholder="예: 10" />
+          </div>
+          <div class="form-field field-trade">
+            <label for="f-price">체결 단가 ($)</label>
+            <input id="f-price" type="number" inputmode="decimal" step="any" min="0" placeholder="예: 55.20" />
+          </div>
+          <div class="form-field field-trade">
+            <label for="f-fee">수수료 ($) <span class="dim" id="fee-rate-hint">0.07%</span></label>
+            <input id="f-fee" type="number" inputmode="decimal" step="any" min="0" placeholder="0.00" />
+          </div>
+
+          <!-- cash fields -->
+          <div class="form-field field-cash hidden">
+            <label for="f-cash-subtype">구분</label>
+            <select id="f-cash-subtype">
+              <option value="deposit">RP 입금 (+)</option>
+              <option value="interest">RP 이자 (+)</option>
+              <option value="withdraw">RP 출금 (-)</option>
+            </select>
+          </div>
+          <div class="form-field full field-cash hidden">
+            <label for="f-amount">금액 (USD $)</label>
+            <input id="f-amount" type="number" inputmode="decimal" step="any" min="0" placeholder="예: 1000.00" />
+          </div>
+
+          <!-- init fields -->
+          <div class="form-field field-init hidden">
+            <label for="f-init-shares">보유 TQQQ (주)</label>
+            <input id="f-init-shares" type="number" inputmode="decimal" step="any" min="0" placeholder="0" />
+          </div>
+          <div class="form-field field-init hidden">
+            <label for="f-init-avg">평균 단가 ($)</label>
+            <input id="f-init-avg" type="number" inputmode="decimal" step="any" min="0" placeholder="0.00" />
+          </div>
+          <div class="form-field field-init hidden">
+            <label for="f-init-cash">외화수시RP ($)</label>
+            <input id="f-init-cash" type="number" inputmode="decimal" step="any" min="0" placeholder="0.00" />
+          </div>
+
+          <div class="form-field full">
+            <label for="f-memo">메모 (선택)</label>
+            <input id="f-memo" type="text" placeholder="예: 증권사 앱 체결 확인" maxlength="80" />
+          </div>
+
+          <div class="form-field full">
+            <div class="preview-box num" id="entry-preview"></div>
+            <button type="submit" class="btn btn-primary" id="btn-submit-entry">기록 저장</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title">한국 해외주식 양도세 (22%) 트래커</h2>
+          <select id="tax-year-select" style="width:auto;min-height:34px;padding:4px 8px;font-size:12px;"></select>
+        </div>
+        <div class="kv-grid-2">
+          <div class="stat-tile">
+            <div class="label">연간 실현손익 (USD / KRW)</div>
+            <div class="val num" id="tax-realized-usd">$0.00</div>
+            <div class="sub num" id="tax-realized-krw">₩0</div>
+          </div>
+          <div class="stat-tile">
+            <div class="label">예상 양도세 (22%)</div>
+            <div class="val num" id="tax-est-krw">₩0</div>
+            <div class="sub num" id="tax-rem-krw">공제 잔여 ₩2,500,000</div>
+          </div>
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill" id="tax-progress-fill" style="width: 0%;"></div>
+        </div>
+        <div class="small muted num" id="tax-progress-label" style="display:flex;justify-content:space-between;">
+          <span>기본공제 소진율 0.0%</span>
+          <span id="tax-fx-note">환율 1,400원 기준</span>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title">매매 · 입출금 기록</h2>
+          <span class="small muted num" id="history-count">0건</span>
+        </div>
+        <div class="history-list" id="history-list"></div>
+      </section>
+    </main>
+
+    <!-- TAB 4: 설정 -->
+    <main id="tab-settings" class="tab-panel">
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title">전략 · 세금 설정</h2>
+        </div>
+        <form id="settings-form" class="form-grid">
+          <div class="form-field">
+            <label for="s-deadband">데드밴드 (%p)</label>
+            <input id="s-deadband" type="number" inputmode="decimal" step="1" min="0" max="50" />
+          </div>
+          <div class="form-field">
+            <label for="s-fee">기본 수수료율 (%)</label>
+            <input id="s-fee" type="number" inputmode="decimal" step="0.01" min="0" max="2" />
+          </div>
+          <div class="form-field">
+            <label for="s-fx">적용 환율 (원/USD)</label>
+            <input id="s-fx" type="number" inputmode="decimal" step="1" min="500" max="3000" />
+          </div>
+          <div class="form-field">
+            <label for="s-deduction">연 기본공제 (원)</label>
+            <input id="s-deduction" type="number" inputmode="numeric" step="10000" min="0" />
+          </div>
+          <div class="form-field full">
+            <button type="submit" class="btn btn-primary">설정 저장</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title">데이터 백업 · 복원 (기기 내 저장)</h2>
+        </div>
+        <p class="small muted" style="margin-top:0;">
+          모든 매매일지와 외화수시RP 잔고는 이 기기의 브라우저(<code>localStorage</code>)에만 저장됩니다.
+          GitHub에는 공개 시세·신호 데이터만 올라갑니다.
+        </p>
+        <div class="btn-row" style="margin-bottom:8px;">
+          <button type="button" class="btn" id="btn-export-json">JSON 백업</button>
+          <button type="button" class="btn" id="btn-import-json">JSON 복원</button>
+        </div>
+        <input id="file-import-json" type="file" accept="application/json,.json" class="hidden" />
+        <div class="btn-row">
+          <button type="button" class="btn" id="btn-export-csv">CSV 내보내기</button>
+          <button type="button" class="btn btn-danger" id="btn-reset-all">전체 초기화</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title">안드로이드 홈 화면 앱 설치</h2>
+        </div>
+        <ol class="guide-list">
+          <li><strong>Chrome</strong>으로 배포된 GitHub Pages 주소를 엽니다.</li>
+          <li>우측 상단 메뉴(<strong>⋮</strong>) → <strong>홈 화면에 추가</strong> 또는 <strong>앱 설치</strong>를 누릅니다.</li>
+          <li>홈 화면에 생긴 <strong>BandPass 200D</strong> 아이콘으로 실행하면 앱처럼 전체 화면으로 열립니다.</li>
+        </ol>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title">확정 전략 규칙 요약</h2>
+        </div>
+        <ol class="guide-list">
+          <li><strong>기준 지표</strong>: <code>QQQ</code> 수정종가 ÷ 200일 단순이평(SMA200) × 100</li>
+          <li><strong>대역통과(100-105-112-117)</strong>: 100 이하·117 이상 <strong>0%</strong>, 105~112 <strong>100%</strong>, 구간 사이는 선형 조정</li>
+          <li><strong>Daily + 20% Deadband</strong>: 목표가 <strong>0% 또는 100%</strong>면 즉시 강제 실행, 그 외에는 현재 비중과 <strong>±20%p 이상</strong> 벌어질 때만 실행</li>
+          <li><strong>현금 자산</strong>: 증권사 <strong>외화수시RP (USD)</strong>로 보유하며, 수시 이자는 <code>외화RP → RP 이자</code>로 기록</li>
+          <li><strong>주의</strong>: 본 도구는 참고·기록용이며 V2 계기판과 분리된 독립 전략입니다.</li>
+        </ol>
+      </section>
+    </main>
+
+    <nav class="bottom-nav" aria-label="하단 탭">
+      <button type="button" class="nav-btn active" data-tab="signal">
+        <span class="ico">◎</span>
+        <span>신호</span>
+      </button>
+      <button type="button" class="nav-btn" data-tab="chart">
+        <span class="ico">∿</span>
+        <span>차트</span>
+      </button>
+      <button type="button" class="nav-btn" data-tab="log">
+        <span class="ico">▤</span>
+        <span>매매일지</span>
+      </button>
+      <button type="button" class="nav-btn" data-tab="settings">
+        <span class="ico">⚙</span>
+        <span>설정</span>
+      </button>
+    </nav>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
