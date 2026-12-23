@@ -10,6 +10,7 @@ on:
       - main
     paths:
       - "bandpass_pwa_build.py"
+      - "ratchet_pwa_build.py"
       - "disparity_softmax.py"
       - "docs/**"
       - ".github/workflows/bandpass_pages.yml"
@@ -42,6 +43,16 @@ jobs:
           PWA_URL: ${{ vars.PWA_URL }}
         run: |
           python bandpass_pwa_build.py --refresh --out-dir docs --ensure-icons --notify-telegram --only-if-today
+
+      - name: Fetch market data and build Ratchet 15-30/30 signal JSON
+        env:
+          RATCHET_TELEGRAM_BOT_TOKEN: ${{ secrets.RATCHET_TELEGRAM_BOT_TOKEN }}
+          RATCHET_TELEGRAM_CHAT_ID: ${{ secrets.RATCHET_TELEGRAM_CHAT_ID }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          RATCHET_PWA_URL: ${{ vars.RATCHET_PWA_URL }}
+        run: |
+          python ratchet_pwa_build.py --refresh --out-dir docs/ratchet --ensure-icons --notify-telegram --only-if-today
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5

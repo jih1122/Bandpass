@@ -71,3 +71,16 @@ py -m unittest discover -s tests -v
 # 로컬에서 BandPass 신호 JSON 및 PNG 아이콘 갱신
 py bandpass_pwa_build.py --refresh --out-dir docs --ensure-icons
 ```
+
+## 별도 도구: Ratchet 15-30/30 (`10% DB`) 안드로이드 PWA
+
+BandPass 200D PWA와 완전히 분리된 **`QQQ -15%~-30% 위로 볼록 라쳇 손절(1-u², 추매 금지) + 30주 신고가 재진입 · 감축 10% DB`** 전용 독립 모바일 앱(`TQQQ`/`QLD` 선택 + `외화수시RP`)입니다.
+
+- 신호/아이콘 생성기: [ratchet_pwa_build.py](ratchet_pwa_build.py)
+- 독립 PWA 앱 파일: [docs/ratchet/index.html](docs/ratchet/index.html) (`docs/ratchet/`)
+- 배포·설치 가이드: [docs/ratchet/DEPLOY_GUIDE.md](docs/ratchet/DEPLOY_GUIDE.md)
+
+```powershell
+# 로컬에서 Ratchet 신호 JSON 및 PNG 아이콘 갱신
+py ratchet_pwa_build.py --refresh --out-dir docs/ratchet --ensure-icons
+```

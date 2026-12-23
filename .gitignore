@@ -1,0 +1,7 @@
+# Local reference articles & scraped assets
+reference/
+
+# Python caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
