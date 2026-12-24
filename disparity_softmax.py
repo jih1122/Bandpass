@@ -21,6 +21,7 @@ import math
 import statistics
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -85,8 +86,11 @@ def yahoo_symbol(ticker: str) -> str:
 
 
 def stooq_symbol(ticker: str) -> str:
-    """Convert display ticker (e.g. BRK.B) to Stooq US symbol (brk-b.us)."""
-    return f"{ticker.strip().lower().replace('.', '-')}.us"
+    """Convert display ticker (e.g. BRK.B -> brk-b.us, ^NDX -> ^ndx) to Stooq symbol."""
+    cleaned = ticker.strip()
+    if cleaned.startswith("^"):
+        return cleaned.lower()
+    return f"{cleaned.lower().replace('.', '-')}.us"
 
 
 def subtract_years(value: dt.date, years: int) -> dt.date:
@@ -126,8 +130,9 @@ def fetch_yahoo_history(
         query = f"period1={p1}&period2={p2}"
     else:
         query = f"range={range_str}"
+    encoded = urllib.parse.quote(symbol, safe="")
     url = (
-        f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}"
+        f"https://query1.finance.yahoo.com/v8/finance/chart/{encoded}"
         f"?{query}&interval=1d&events=div%2Csplits&includeAdjustedClose=true"
     )
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
@@ -196,7 +201,8 @@ def parse_yahoo_chart_json(payload: dict) -> list[PriceBar]:
 def fetch_stooq_history(ticker: str, timeout: int = 15) -> list[PriceBar]:
     """Fallback fetcher using Stooq daily CSV download."""
     symbol = stooq_symbol(ticker)
-    url = f"https://stooq.com/q/d/l/?s={symbol}&i=d"
+    encoded = urllib.parse.quote(symbol, safe="")
+    url = f"https://stooq.com/q/d/l/?s={encoded}&i=d"
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         text = resp.read().decode("utf-8")
@@ -302,7 +308,8 @@ def prepare_ticker_data(
 ) -> tuple[list[PriceBar], str]:
     """Automatically obtain price history using local cache, Yahoo Finance, and Stooq fallback."""
     normalized = ticker.strip().upper()
-    cache_path = data_dir / f"{normalized}.csv"
+    cache_stem = normalized.lstrip("^") or normalized
+    cache_path = data_dir / f"{cache_stem}.csv"
 
     if offline:
         if not cache_path.exists():

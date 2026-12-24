@@ -189,7 +189,7 @@
         label = isReentryToday ? "전량 매수 (30주 재진입)" : "전량 매수 (100% 풀투자)";
         tone = "buy";
         reason = isReentryToday
-          ? "QQQ가 30주(150거래일) 신고가를 돌파했습니다! 기준 고점과 허용 비중이 100%로 초기화되어 전량 재진입합니다."
+          ? "^NDX가 30주(150거래일) 신고가를 돌파했습니다! 기준 고점과 허용 비중이 100%로 초기화되어 전량 재진입합니다."
           : `정상 보유 구간(100%)입니다. 외화수시RP 가용액(${effCash.toFixed(2)} USD)을 ${execTicker}에 투입합니다.`;
         tradeSide = "buy";
       } else {
@@ -203,13 +203,14 @@
         code = "SELL_ALL";
         label = "전량 매도 (-30% 탈출)";
         tone = "sell";
-        reason = `QQQ 낙폭이 -30%에 도달하여 데드밴드와 무관하게 ${execTicker} 전량을 외화수시RP로 전환합니다.`;
+        reason = `^NDX 낙폭이 -30%에 도달하여 데드밴드와 무관하게 ${execTicker} 전량을 외화수시RP로 전환합니다.`;
         tradeSide = "sell";
       } else {
         code = "HOLD_CASH";
         label = "현금 대기 (0%)";
         tone = "hold";
-        reason = `30주 신고가($${Number(breakoutPrice).toFixed(2)}, ${breakoutPctDiff >= 0 ? "+" : ""}${Number(breakoutPctDiff).toFixed(2)}%) 돌파 전까지 외화수시RP 100% 관망합니다.`;
+        const bpStr = Number(breakoutPrice).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        reason = `30주 신고가(${bpStr}pt, ${breakoutPctDiff >= 0 ? "+" : ""}${Number(breakoutPctDiff).toFixed(2)}%) 돌파 전까지 외화수시RP 100% 관망합니다.`;
       }
     } else {
       // Active drawdown ratchet episode (0 < rW < 100): NEVER BUY!
@@ -396,6 +397,14 @@
     });
   }
 
+  function fmtIdx(v, digits = 2) {
+    const n = Number(v) || 0;
+    return n.toLocaleString("en-US", {
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
+    });
+  }
+
   function fmtSignedUsd(v, digits = 2) {
     const n = Number(v) || 0;
     const sign = n > 0 ? "+" : n < 0 ? "-" : "";
@@ -486,8 +495,11 @@
 
   function getEffectiveSignal(snap) {
     const ov = appState.override;
+    const ndxClose = Number(snap.ndx_close ?? snap.qqq_close);
+    const peakBase = Number(snap.peak_ndx ?? snap.peak_qqq);
     const base = {
-      peakQqq: Number(snap.peak_qqq),
+      ndxClose,
+      peakNdx: peakBase,
       ddPct: Number(snap.dd_pct),
       maxDdEpPct: Number(snap.max_dd_ep_pct),
       curveW: Number(snap.curve_weight_pct),
@@ -495,8 +507,8 @@
       isOverride: false,
     };
     if (!ov || !ov.enabled) return base;
-    let peak = ov.peakPrice > 0 ? Number(ov.peakPrice) : base.peakQqq;
-    const ddPct = peak > 0 ? -Math.max(0, 1 - Number(snap.qqq_close) / peak) * 100 : base.ddPct;
+    let peak = ov.peakPrice > 0 ? Number(ov.peakPrice) : base.peakNdx;
+    const ddPct = peak > 0 ? -Math.max(0, 1 - ndxClose / peak) * 100 : base.ddPct;
     const curveW = computeConcaveWeight(ddPct, 15, 30, 2);
     let ratchetW = curveW;
     if (ov.floorWeightPct !== null && ov.floorWeightPct !== undefined && ov.floorWeightPct !== "") {
@@ -506,7 +518,8 @@
       ratchetW = 100;
     }
     return {
-      peakQqq: peak,
+      ndxClose,
+      peakNdx: peak,
       ddPct,
       maxDdEpPct: Math.min(ddPct, base.maxDdEpPct),
       curveW,
@@ -589,9 +602,10 @@
     const eff = getEffectiveSignal(snap);
     $("override-banner").classList.toggle("hidden", !eff.isOverride);
     if (eff.isOverride) {
-      $("override-banner-text").textContent = `개인 기준점 적용 중 (고점 ${fmtUsd(eff.peakQqq)} · 상한 ${eff.ratchetW.toFixed(1)}%)`;
+      $("override-banner-text").textContent = `개인 기준점 적용 중 (고점 ${fmtIdx(eff.peakNdx)} · 상한 ${eff.ratchetW.toFixed(1)}%)`;
     }
 
+    const breakoutVal = Number(snap.breakout_ndx ?? snap.breakout_qqq);
     const action = evaluateRatchetAction({
       shares: ledger.shares,
       cashUsd: ledger.cashUsd,
@@ -600,7 +614,7 @@
       ratchetWeightPct: eff.ratchetW,
       curveWeightPct: eff.curveW,
       isReentryToday: Boolean(snap.is_reentry_today),
-      breakoutPrice: snap.breakout_qqq,
+      breakoutPrice: breakoutVal,
       breakoutPctDiff: snap.breakout_pct_diff,
       trimDeadbandPct: settings.trimDeadbandPct,
       feeRatePct: settings.feeRatePct,
@@ -678,11 +692,11 @@
 
     // Signal curve & triggers
     $("sig-streak").textContent = `현재 상태 ${snap.streak_days}거래일째`;
-    $("sig-qqq-close").textContent = fmtUsd(snap.qqq_close);
-    $("sig-peak-sub").textContent = `고점 ${fmtUsd(eff.peakQqq)} (${eff.isOverride ? "수동" : snap.peak_date})`;
+    $("sig-ndx-close").textContent = fmtIdx(eff.ndxClose);
+    $("sig-peak-sub").textContent = `고점 ${fmtIdx(eff.peakNdx)} (${eff.isOverride ? "수동" : snap.peak_date})`;
     $("sig-dd").textContent = `${eff.ddPct.toFixed(2)}%`;
     $("sig-maxdd-sub").textContent = `사이클 최악 ${eff.maxDdEpPct.toFixed(2)}%`;
-    $("sig-breakout-px").textContent = fmtUsd(snap.breakout_qqq);
+    $("sig-breakout-px").textContent = fmtIdx(breakoutVal);
     $("sig-breakout-diff").textContent = `${snap.breakout_pct_diff >= 0 ? "+" : ""}${snap.breakout_pct_diff.toFixed(2)}% 필요`;
     $("sig-exec-px-note").textContent = `${tk} 종가 ${fmtUsd(execPrice)} (${fmtPct(execChg, true, 2)})`;
 
@@ -701,7 +715,7 @@
           <span>${tr.label}</span>
           <span class="num ${cls}">${tr.pct_diff >= 0 ? "+" : ""}${tr.pct_diff.toFixed(2)}%</span>
         </div>
-        <div class="price num">${fmtUsd(tr.trigger_price)} <span class="small muted">→ ${tr.target_pct.toFixed(0)}%</span></div>
+        <div class="price num">${fmtIdx(tr.trigger_price)} <span class="small muted">→ ${tr.target_pct.toFixed(0)}%</span></div>
       `;
       grid.appendChild(chip);
     }
@@ -826,10 +840,12 @@
     const n = s.dates.length;
     const count = appState.chartRange > 0 ? Math.min(n, appState.chartRange) : n;
     const start = n - count;
+    const idxArr = s.ndx || s.qqq || [];
+    const peakArr = s.peak_ndx || s.peak_qqq || [];
     return {
       dates: s.dates.slice(start),
-      qqq: s.qqq.slice(start),
-      peak_qqq: s.peak_qqq.slice(start),
+      ndx: idxArr.slice(start),
+      peak_ndx: peakArr.slice(start),
       breakout_150d: s.breakout_150d.slice(start),
       dd_pct: s.dd_pct.slice(start),
       ratchet_weight_pct: s.ratchet_weight_pct.slice(start),
@@ -952,7 +968,7 @@
 
     if (appState.chart2Mode === "weight") {
       $("chart2-title").textContent = "라쳇 허용 비중 (추매 금지 %)";
-      $("btn-toggle-chart2").textContent = "QQQ/고점 보기";
+      $("btn-toggle-chart2").textContent = "^NDX/고점 보기";
       const vals = sl.ratchet_weight_pct;
       const yOf = (v) => pad.t + (1 - v / 100) * ph;
 
@@ -1002,9 +1018,9 @@
         tt.classList.add("hidden");
       }
     } else {
-      $("chart2-title").textContent = "QQQ vs 기준 고점 · 30주 신고가";
+      $("chart2-title").textContent = "^NDX vs 기준 고점 · 30주 신고가";
       $("btn-toggle-chart2").textContent = "라쳇 비중 보기";
-      const allV = sl.qqq.concat(sl.peak_qqq, sl.breakout_150d);
+      const allV = sl.ndx.concat(sl.peak_ndx, sl.breakout_150d);
       const minV = Math.min(...allV) * 0.96;
       const maxV = Math.max(...allV) * 1.04;
       const yOf = (v) => pad.t + (1 - (v - minV) / (maxV - minV)) * ph;
@@ -1021,7 +1037,7 @@
         ctx.lineTo(pad.l + pw, y);
         ctx.stroke();
         ctx.fillStyle = "#9aa4c4";
-        ctx.fillText("$" + Math.round(val), pad.l - 5, y);
+        ctx.fillText(Math.round(val).toLocaleString("en-US"), pad.l - 5, y);
       }
 
       // Peak line
@@ -1029,9 +1045,9 @@
       ctx.lineWidth = 1.3;
       ctx.setLineDash([3, 3]);
       ctx.beginPath();
-      for (let i = 0; i < sl.peak_qqq.length; i++) {
-        if (i === 0) ctx.moveTo(xOf(i), yOf(sl.peak_qqq[i]));
-        else ctx.lineTo(xOf(i), yOf(sl.peak_qqq[i]));
+      for (let i = 0; i < sl.peak_ndx.length; i++) {
+        if (i === 0) ctx.moveTo(xOf(i), yOf(sl.peak_ndx[i]));
+        else ctx.lineTo(xOf(i), yOf(sl.peak_ndx[i]));
       }
       ctx.stroke();
 
@@ -1047,13 +1063,13 @@
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // QQQ close
+      // ^NDX close
       ctx.strokeStyle = "#eef2ff";
       ctx.lineWidth = 1.7;
       ctx.beginPath();
-      for (let i = 0; i < sl.qqq.length; i++) {
-        if (i === 0) ctx.moveTo(xOf(i), yOf(sl.qqq[i]));
-        else ctx.lineTo(xOf(i), yOf(sl.qqq[i]));
+      for (let i = 0; i < sl.ndx.length; i++) {
+        if (i === 0) ctx.moveTo(xOf(i), yOf(sl.ndx[i]));
+        else ctx.lineTo(xOf(i), yOf(sl.ndx[i]));
       }
       ctx.stroke();
 
@@ -1064,7 +1080,7 @@
         ctx.moveTo(hx, pad.t);
         ctx.lineTo(hx, pad.t + ph);
         ctx.stroke();
-        tt.textContent = `${sl.dates[hoverIdx]} · QQQ ${fmtUsd(sl.qqq[hoverIdx])} · 고점 ${fmtUsd(sl.peak_qqq[hoverIdx])}`;
+        tt.textContent = `${sl.dates[hoverIdx]} · ^NDX ${fmtIdx(sl.ndx[hoverIdx])} · 고점 ${fmtIdx(sl.peak_ndx[hoverIdx])}`;
         tt.classList.remove("hidden");
       } else {
         tt.classList.add("hidden");
@@ -1122,8 +1138,8 @@
       tr.className = "num";
       tr.innerHTML = `
         <td>${r.date.slice(2)}</td>
-        <td>${fmtUsd(r.qqq_close)}</td>
-        <td class="muted">${fmtUsd(r.peak_qqq)}</td>
+        <td>${fmtIdx(r.ndx_close ?? r.qqq_close)}</td>
+        <td class="muted">${fmtIdx(r.peak_ndx ?? r.peak_qqq)}</td>
         <td class="${r.dd_pct <= -15 ? "neg" : ""}">${r.dd_pct.toFixed(2)}%</td>
         <td><strong>${r.ratchet_weight_pct.toFixed(1)}%</strong></td>
         <td>${fmtUsd(px)}</td>
@@ -1398,7 +1414,7 @@
     });
 
     $("btn-toggle-chart2").addEventListener("click", () => {
-      appState.chart2Mode = appState.chart2Mode === "weight" ? "qqq" : "weight";
+      appState.chart2Mode = appState.chart2Mode === "weight" ? "ndx" : "weight";
       drawSecondaryChart(getSlicedSeries());
     });
 

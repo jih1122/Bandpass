@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import re
 import struct
 import tempfile
 import unittest
@@ -9,6 +10,8 @@ from pathlib import Path
 
 import disparity_softmax as ds
 import ratchet_pwa_build as rp
+
+ROOT = Path(__file__).resolve().parent.parent
 
 
 def _make_bars(start: dt.date, prices: list[float], adj_scale: float = 1.0) -> list[ds.PriceBar]:
@@ -50,53 +53,51 @@ class TestRatchetPWA(unittest.TestCase):
                 self.assertAlmostEqual(rp.compute_concave_weight(dd), expected, places=9)
 
     def test_monotonic_ratchet_no_rebound_increase_then_breakout_reset(self) -> None:
-        # 160 flat days at 100 -> drop to 77.5 (-22.5% => 75%) -> partial bounce to 92 (-8% => curve 100%, ratchet MUST stay 75%!)
-        # -> stay below 100 for 5 days -> break out to 101 (>= prior 150d high 100 => reset to 100%!)
-        qqq_prices = (
-            [100.0] * 160
-            + [90.0, 82.0, 77.5]  # -22.5% -> 75%
-            + [85.0, 92.0, 95.0, 98.0, 99.0]  # rebound below 100 -> ratchet MUST stay 75.0%
-            + [101.0, 102.0]  # breakout above 100 -> reset to 100%
+        # 160 flat days at 20000 -> drop to 15500 (-22.5% => 75%) -> partial bounce to 19800 (ratchet MUST stay 75%!)
+        # -> breakout to 20200 (>= prior 150d high 20000 => reset to 100%!)
+        ndx_prices = (
+            [20000.0] * 160
+            + [18000.0, 16400.0, 15500.0]
+            + [17000.0, 18400.0, 19000.0, 19600.0, 19800.0]
+            + [20200.0, 20400.0]
         )
-        n = len(qqq_prices)
-        qqq_bars = _make_bars(dt.date(2025, 1, 2), qqq_prices)
+        n = len(ndx_prices)
+        ndx_bars = _make_bars(dt.date(2025, 1, 2), ndx_prices)
         tqqq_bars = _make_bars(dt.date(2025, 1, 2), [50.0 + i * 0.05 for i in range(n)])
         qld_bars = _make_bars(dt.date(2025, 1, 2), [80.0 + i * 0.04 for i in range(n)])
 
         payload = rp.compute_ratchet_payload(
-            qqq_bars, tqqq_bars, qld_bars, data_sources={"QQQ": "t", "TQQQ": "t", "QLD": "t"}
+            ndx_bars, tqqq_bars, qld_bars, data_sources={"^NDX": "t", "TQQQ": "t", "QLD": "t"}
         )
-        # Ensure strict JSON serialization (no NaN/Inf)
         encoded = json.dumps(payload, allow_nan=False)
         self.assertNotIn("BIL", encoded)
         data = json.loads(encoded)
 
         rw = data["series"]["ratchet_weight_pct"]
         cw = data["series"]["curve_weight_pct"]
-        # Partial bounce day (qqq=95.0, index -4)
         self.assertAlmostEqual(cw[-4], 100.0, places=1)
         self.assertAlmostEqual(rw[-4], 75.0, places=1)
-        # Breakout day (qqq=101.0, index -2) resets ratchet to 100%
         self.assertAlmostEqual(rw[-2], 100.0, places=1)
-        # Episode recorded as closed with max_dd -22.5% and min_weight 75.0%
         self.assertEqual(len(data["episodes"]), 1)
         ep = data["episodes"][0]
         self.assertEqual(ep["status"], "closed")
         self.assertAlmostEqual(ep["max_dd_pct"], -22.5, places=2)
         self.assertAlmostEqual(ep["min_weight_pct"], 75.0, places=1)
-        # Latest day is bull at peak 102.0
-        self.assertEqual(data["snapshot"]["peak_qqq"], 102.0)
+        self.assertEqual(data["meta"]["signal_ticker"], "^NDX")
+        self.assertEqual(data["snapshot"]["peak_ndx"], 20400.0)
+        self.assertEqual(data["snapshot"]["ndx_close"], 20400.0)
+        self.assertEqual(data["snapshot"]["breakout_ndx"], 20200.0)
         self.assertEqual(data["snapshot"]["ratchet_weight_pct"], 100.0)
         self.assertEqual(data["meta"]["cash_label"], "외화수시RP (USD)")
         self.assertEqual(len(data["snapshot"]["triggers"]), 6)
 
     def test_trigger_table_values(self) -> None:
-        rows = rp.compute_trigger_table(qqq_close=90.0, qqq_adj_close=90.0, peak_adj=100.0, breakout_150d_adj=105.0)
+        rows = rp.compute_trigger_table(ndx_close=18000.0, peak_ndx=20000.0, breakout_150d_ndx=21000.0)
         by_key = {r["key"]: r for r in rows}
-        self.assertAlmostEqual(by_key["breakout"]["trigger_price"], 105.0, places=2)
-        self.assertAlmostEqual(by_key["dd_start"]["trigger_price"], 85.0, places=2)
-        self.assertAlmostEqual(by_key["dd_75"]["trigger_price"], 77.5, places=2)
-        self.assertAlmostEqual(by_key["dd_end"]["trigger_price"], 70.0, places=2)
+        self.assertAlmostEqual(by_key["breakout"]["trigger_price"], 21000.0, places=2)
+        self.assertAlmostEqual(by_key["dd_start"]["trigger_price"], 17000.0, places=2)
+        self.assertAlmostEqual(by_key["dd_75"]["trigger_price"], 15500.0, places=2)
+        self.assertAlmostEqual(by_key["dd_end"]["trigger_price"], 14000.0, places=2)
 
     def test_generate_ratchet_png_icon(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -112,8 +113,8 @@ class TestRatchetPWA(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             data_dir = Path(tmp) / "data"
             out_dir = Path(tmp) / "ratchet"
-            prices = [100.0 + i * 0.2 for i in range(180)]
-            ds.save_bars_csv(data_dir / "QQQ.csv", _make_bars(dt.date(2025, 1, 2), prices))
+            prices = [18000.0 + i * 20.0 for i in range(180)]
+            ds.save_bars_csv(data_dir / "NDX.csv", _make_bars(dt.date(2025, 1, 2), prices))
             ds.save_bars_csv(data_dir / "TQQQ.csv", _make_bars(dt.date(2025, 1, 2), [40.0 + i * 0.1 for i in range(180)]))
             ds.save_bars_csv(data_dir / "QLD.csv", _make_bars(dt.date(2025, 1, 2), [70.0 + i * 0.1 for i in range(180)]))
 
@@ -123,9 +124,22 @@ class TestRatchetPWA(unittest.TestCase):
             self.assertTrue(sig_path.exists())
             parsed = json.loads(sig_path.read_text(encoding="utf-8"))
             self.assertEqual(parsed["meta"]["strategy"], "Ratchet 15-30/30")
+            self.assertEqual(parsed["meta"]["signal_ticker"], "^NDX")
             self.assertEqual(parsed["meta"]["exec_tickers"], ["TQQQ", "QLD"])
             self.assertTrue((out_dir / "icon-192.png").exists())
             self.assertTrue((out_dir / "icon-512.png").exists())
+
+    def test_html_js_dom_ids_and_ndx_labels(self) -> None:
+        html = (ROOT / "docs" / "ratchet" / "index.html").read_text(encoding="utf-8")
+        js = (ROOT / "docs" / "ratchet" / "app.js").read_text(encoding="utf-8")
+        html_ids = set(re.findall(r'\bid="([^"]+)"', html))
+        js_ids = set(re.findall(r'\$\("([^"]+)"\)', js))
+        missing = sorted(js_ids - html_ids)
+        self.assertEqual(missing, [], f"Missing DOM IDs in docs/ratchet/index.html: {missing}")
+        self.assertIn("^NDX", html)
+        self.assertIsNone(re.search(r"\bQQQ\b", html), "Found stale standalone QQQ label in docs/ratchet/index.html")
+        self.assertIn("sig-ndx-close", html_ids)
+        self.assertNotIn("sig-qqq-close", js_ids)
 
 
 if __name__ == "__main__":

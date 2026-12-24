@@ -36,6 +36,8 @@ class TestDisparitySoftmax(unittest.TestCase):
         self.assertEqual(ds.yahoo_symbol("voo"), "VOO")
         self.assertEqual(ds.stooq_symbol("BRK.B"), "brk-b.us")
         self.assertEqual(ds.stooq_symbol("QQQ"), "qqq.us")
+        self.assertEqual(ds.yahoo_symbol("^NDX"), "^NDX")
+        self.assertEqual(ds.stooq_symbol("^NDX"), "^ndx")
 
     def test_subtract_years_leap_day(self) -> None:
         self.assertEqual(ds.subtract_years(dt.date(2024, 2, 29), 3), dt.date(2021, 2, 28))

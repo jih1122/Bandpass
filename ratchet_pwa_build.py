@@ -1,7 +1,7 @@
 """Build daily signal JSON and PNG icons for the Ratchet 15-30/30 Android PWA.
 
 Strategy (Decoupled Concave Ratchet Stop-Loss + 30-Week Breakout Re-Entry):
-  Signal ticker : QQQ (adj_close vs running peak since last re-entry)
+  Signal ticker : ^NDX (Nasdaq-100 Index close vs running peak since last re-entry)
   Exit curve    : w(u) = 1 - u^2, u = (dd - 15%) / (30% - 15%)
     dd <= 15%   -> 100%
     15% ~ 30%   -> concave drop (slow at first, steep near -30%)
@@ -35,7 +35,7 @@ if str(ROOT_DIR) not in sys.path:
 
 import disparity_softmax as ds
 
-SIGNAL_TICKER = "QQQ"
+SIGNAL_TICKER = "^NDX"
 EXEC_TICKERS: tuple[str, ...] = ("TQQQ", "QLD")
 DEFAULT_EXEC_TICKER = "TQQQ"
 DD_START = 0.15
@@ -78,18 +78,16 @@ def _round_clean(value: float, digits: int = 4) -> float:
 
 
 def compute_trigger_table(
-    qqq_close: float,
-    qqq_adj_close: float,
-    peak_adj: float,
-    breakout_150d_adj: float,
+    ndx_close: float,
+    peak_ndx: float,
+    breakout_150d_ndx: float,
     d0: float = DD_START,
     d1: float = DD_END,
     power: float = CURVE_POWER,
 ) -> list[dict[str, object]]:
-    """Build trigger price table scaled to nominal QQQ close price."""
-    if qqq_close <= 0.0 or qqq_adj_close <= 0.0 or peak_adj <= 0.0:
-        raise ValueError("Prices and peak must be positive.")
-    adj_ratio = qqq_close / qqq_adj_close
+    """Build trigger point table for ^NDX index level (no split/dividend adjustment needed)."""
+    if ndx_close <= 0.0 or peak_ndx <= 0.0:
+        raise ValueError("Index level and peak must be positive.")
 
     def dd_for_weight(w_target: float) -> float:
         if w_target >= 1.0:
@@ -101,7 +99,7 @@ def compute_trigger_table(
 
     rows: list[dict[str, object]] = []
     # Re-entry row first
-    re_px = breakout_150d_adj * adj_ratio
+    re_px = breakout_150d_ndx
     rows.append(
         {
             "key": "breakout",
@@ -109,7 +107,7 @@ def compute_trigger_table(
             "target_pct": 100.0,
             "dd_pct": None,
             "trigger_price": _round_clean(re_px, 2),
-            "pct_diff": _round_clean((re_px / qqq_close - 1.0) * 100.0, 2),
+            "pct_diff": _round_clean((re_px / ndx_close - 1.0) * 100.0, 2),
         }
     )
 
@@ -122,7 +120,7 @@ def compute_trigger_table(
     )
     for key, label, wt in specs:
         dd_val = dd_for_weight(wt)
-        px = peak_adj * (1.0 - dd_val) * adj_ratio
+        px = peak_ndx * (1.0 - dd_val)
         if key == "dd_90":
             label = f"첫 10% 감축 (-{dd_val * 100:.1f}%)"
         elif key == "dd_75":
@@ -136,7 +134,7 @@ def compute_trigger_table(
                 "target_pct": _round_clean(wt * 100.0, 1),
                 "dd_pct": _round_clean(-dd_val * 100.0, 2),
                 "trigger_price": _round_clean(px, 2),
-                "pct_diff": _round_clean((px / qqq_close - 1.0) * 100.0, 2),
+                "pct_diff": _round_clean((px / ndx_close - 1.0) * 100.0, 2),
             }
         )
     return rows
@@ -154,7 +152,7 @@ def classify_state(allowed_w: float, is_reentry_today: bool) -> dict[str, str]:
 
 
 def compute_ratchet_payload(
-    qqq_bars: Sequence[ds.PriceBar],
+    ndx_bars: Sequence[ds.PriceBar],
     tqqq_bars: Sequence[ds.PriceBar],
     qld_bars: Sequence[ds.PriceBar],
     data_sources: dict[str, str],
@@ -167,20 +165,20 @@ def compute_ratchet_payload(
 ) -> dict[str, object]:
     """Run exact monotonic concave ratchet state machine and build PWA JSON payload."""
     win = int(round(breakout_weeks * 5))
-    if len(qqq_bars) < win + 2:
-        raise ValueError(f"Need at least {win + 2} {SIGNAL_TICKER} bars, got {len(qqq_bars)}.")
+    if len(ndx_bars) < win + 2:
+        raise ValueError(f"Need at least {win + 2} {SIGNAL_TICKER} bars, got {len(ndx_bars)}.")
     if not tqqq_bars or not qld_bars:
         raise ValueError("Execution ticker bars (TQQQ, QLD) must not be empty.")
 
-    qqq_sorted = sorted({b.date: b for b in qqq_bars}.values(), key=lambda b: b.date)
+    ndx_sorted = sorted({b.date: b for b in ndx_bars}.values(), key=lambda b: b.date)
     tqqq_by_date = {b.date: b for b in tqqq_bars}
     qld_by_date = {b.date: b for b in qld_bars}
 
-    adj_list = [b.adj_close for b in qqq_sorted]
+    close_list = [b.close if b.close > 0 else b.adj_close for b in ndx_sorted]
 
     allowed_w = 1.0
-    peak_adj = adj_list[0]
-    peak_date = qqq_sorted[0].date.isoformat()
+    peak_ndx = close_list[0]
+    peak_date = ndx_sorted[0].date.isoformat()
     ep_start: str | None = None
     ep_peak_date: str | None = None
     max_dd_ep = 0.0
@@ -189,18 +187,18 @@ def compute_ratchet_payload(
     episodes: list[dict[str, object]] = []
     computed: list[dict[str, object]] = []
 
-    for i, bar in enumerate(qqq_sorted):
-        p = bar.adj_close
+    for i, bar in enumerate(ndx_sorted):
+        p = close_list[i]
         d_str = bar.date.isoformat()
         lo_idx = max(0, i - win)
-        prev_hi = max(adj_list[lo_idx:i]) if i > lo_idx else p
+        prev_hi = max(close_list[lo_idx:i]) if i > lo_idx else p
         reentry_today = False
 
         if allowed_w >= 1.0 - 1e-12:
-            if p > peak_adj:
-                peak_adj = p
+            if p > peak_ndx:
+                peak_ndx = p
                 peak_date = d_str
-            dd = max(0.0, 1.0 - p / peak_adj) if peak_adj > 0 else 0.0
+            dd = max(0.0, 1.0 - p / peak_ndx) if peak_ndx > 0 else 0.0
             w_curve = compute_concave_weight(dd, d0, d1, power)
             if w_curve < 1.0 - 1e-9:
                 allowed_w = w_curve
@@ -222,7 +220,7 @@ def compute_ratchet_payload(
                     }
                 )
                 allowed_w = 1.0
-                peak_adj = p
+                peak_ndx = p
                 peak_date = d_str
                 ep_start = None
                 ep_peak_date = None
@@ -232,7 +230,7 @@ def compute_ratchet_payload(
                 w_curve = 1.0
                 reentry_today = True
             else:
-                dd = max(0.0, 1.0 - p / peak_adj) if peak_adj > 0 else 0.0
+                dd = max(0.0, 1.0 - p / peak_ndx) if peak_ndx > 0 else 0.0
                 max_dd_ep = max(max_dd_ep, dd)
                 w_curve = compute_concave_weight(dd, d0, d1, power)
                 # Strictly monotonic ratchet: NEVER increase allowed_w before breakout
@@ -246,17 +244,13 @@ def compute_ratchet_payload(
             continue
 
         state = classify_state(allowed_w, reentry_today)
-        adj_ratio = bar.close / p if p > 0 else 1.0
         computed.append(
             {
                 "date": d_str,
-                "qqq_close": bar.close,
-                "qqq_adj_close": p,
-                "peak_adj": peak_adj,
-                "peak_qqq": peak_adj * adj_ratio,
+                "ndx_close": p,
+                "peak_ndx": peak_ndx,
                 "peak_date": peak_date,
-                "breakout_adj": prev_hi,
-                "breakout_qqq": prev_hi * adj_ratio,
+                "breakout_ndx": prev_hi,
                 "dd_pct": -dd * 100.0,
                 "max_dd_ep_pct": -max_dd_ep * 100.0,
                 "curve_weight_pct": w_curve * 100.0,
@@ -271,7 +265,7 @@ def compute_ratchet_payload(
         )
 
     if len(computed) < 2:
-        raise ValueError("Insufficient overlapping dates across QQQ, TQQQ, and QLD.")
+        raise ValueError("Insufficient overlapping dates across ^NDX, TQQQ, and QLD.")
 
     if ep_start is not None:
         episodes.append(
@@ -294,21 +288,20 @@ def compute_ratchet_payload(
         else:
             break
 
-    qqq_1d_pct = (float(cur["qqq_adj_close"]) / float(prev["qqq_adj_close"]) - 1.0) * 100.0
+    ndx_1d_pct = (float(cur["ndx_close"]) / float(prev["ndx_close"]) - 1.0) * 100.0
     tqqq_1d_pct = (float(cur["tqqq_close"]) / float(prev["tqqq_close"]) - 1.0) * 100.0
     qld_1d_pct = (float(cur["qld_close"]) / float(prev["qld_close"]) - 1.0) * 100.0
 
     triggers = compute_trigger_table(
-        qqq_close=float(cur["qqq_close"]),
-        qqq_adj_close=float(cur["qqq_adj_close"]),
-        peak_adj=float(cur["peak_adj"]),
-        breakout_150d_adj=float(cur["breakout_adj"]),
+        ndx_close=float(cur["ndx_close"]),
+        peak_ndx=float(cur["peak_ndx"]),
+        breakout_150d_ndx=float(cur["breakout_ndx"]),
         d0=d0,
         d1=d1,
         power=power,
     )
 
-    breakout_pct_diff = (float(cur["breakout_adj"]) / float(cur["qqq_adj_close"]) - 1.0) * 100.0
+    breakout_pct_diff = (float(cur["breakout_ndx"]) / float(cur["ndx_close"]) - 1.0) * 100.0
     hist = computed[-history_days:] if history_days > 0 else computed
     recent_slice = computed[-recent_days:] if recent_days > 0 else computed
 
@@ -318,8 +311,8 @@ def compute_ratchet_payload(
         recent_rows.append(
             {
                 "date": str(row["date"]),
-                "qqq_close": _round_clean(float(row["qqq_close"]), 2),
-                "peak_qqq": _round_clean(float(row["peak_qqq"]), 2),
+                "ndx_close": _round_clean(float(row["ndx_close"]), 2),
+                "peak_ndx": _round_clean(float(row["peak_ndx"]), 2),
                 "dd_pct": _round_clean(float(row["dd_pct"]), 2),
                 "ratchet_weight_pct": _round_clean(float(row["ratchet_weight_pct"]), 1),
                 "curve_weight_pct": _round_clean(float(row["curve_weight_pct"]), 1),
@@ -334,6 +327,7 @@ def compute_ratchet_payload(
         "meta": {
             "strategy": "Ratchet 15-30/30",
             "signal_ticker": SIGNAL_TICKER,
+            "signal_label": "나스닥100 (^NDX)",
             "exec_tickers": list(EXEC_TICKERS),
             "default_exec_ticker": DEFAULT_EXEC_TICKER,
             "cash_label": "외화수시RP (USD)",
@@ -344,23 +338,22 @@ def compute_ratchet_payload(
             "breakout_days": win,
             "default_trim_deadband_pct": DEFAULT_TRIM_DEADBAND_PCT,
             "default_fee_rate": DEFAULT_FEE_RATE,
-            "price_basis": "QQQ Adj Close (고점·낙폭·30주 신고가) · TQQQ/QLD Close (체결·평가)",
+            "price_basis": "^NDX 지수 종가 (고점·낙폭·30주 신고가) · TQQQ/QLD 종가 (체결·평가)",
             "data_sources": dict(data_sources),
             "generated_at_utc": now_utc,
-            "history_start": str(qqq_sorted[0].date.isoformat()),
+            "history_start": str(ndx_sorted[0].date.isoformat()),
             "total_points": len(computed),
         },
         "snapshot": {
             "date": str(cur["date"]),
             "prev_date": str(prev["date"]),
-            "qqq_close": _round_clean(float(cur["qqq_close"]), 2),
-            "qqq_adj_close": _round_clean(float(cur["qqq_adj_close"]), 2),
-            "qqq_1d_pct": _round_clean(qqq_1d_pct, 2),
-            "peak_qqq": _round_clean(float(cur["peak_qqq"]), 2),
+            "ndx_close": _round_clean(float(cur["ndx_close"]), 2),
+            "ndx_1d_pct": _round_clean(ndx_1d_pct, 2),
+            "peak_ndx": _round_clean(float(cur["peak_ndx"]), 2),
             "peak_date": str(cur["peak_date"]),
             "dd_pct": _round_clean(float(cur["dd_pct"]), 2),
             "max_dd_ep_pct": _round_clean(float(cur["max_dd_ep_pct"]), 2),
-            "breakout_qqq": _round_clean(float(cur["breakout_qqq"]), 2),
+            "breakout_ndx": _round_clean(float(cur["breakout_ndx"]), 2),
             "breakout_pct_diff": _round_clean(breakout_pct_diff, 2),
             "curve_weight_pct": _round_clean(float(cur["curve_weight_pct"]), 1),
             "ratchet_weight_pct": _round_clean(float(cur["ratchet_weight_pct"]), 1),
@@ -380,9 +373,9 @@ def compute_ratchet_payload(
         },
         "series": {
             "dates": [str(r["date"]) for r in hist],
-            "qqq": [_round_clean(float(r["qqq_close"]), 2) for r in hist],
-            "peak_qqq": [_round_clean(float(r["peak_qqq"]), 2) for r in hist],
-            "breakout_150d": [_round_clean(float(r["breakout_qqq"]), 2) for r in hist],
+            "ndx": [_round_clean(float(r["ndx_close"]), 2) for r in hist],
+            "peak_ndx": [_round_clean(float(r["peak_ndx"]), 2) for r in hist],
+            "breakout_150d": [_round_clean(float(r["breakout_ndx"]), 2) for r in hist],
             "dd_pct": [_round_clean(float(r["dd_pct"]), 2) for r in hist],
             "ratchet_weight_pct": [_round_clean(float(r["ratchet_weight_pct"]), 1) for r in hist],
             "curve_weight_pct": [_round_clean(float(r["curve_weight_pct"]), 1) for r in hist],
@@ -535,10 +528,10 @@ def maybe_send_telegram(payload: dict[str, object], only_if_new_us_day: bool = F
     pwa_url = os.environ.get("RATCHET_PWA_URL", "").strip()
     lines = [
         f"<b>[Ratchet 15-30/30] {sig_date_str} 신호</b>",
-        f"QQQ: ${snap['qqq_close']:.2f} ({snap['qqq_1d_pct']:+.2f}%) | 기준 고점: ${snap['peak_qqq']:.2f} ({snap['peak_date']})",
+        f"^NDX: {snap['ndx_close']:,.2f} ({snap['ndx_1d_pct']:+.2f}%) | 기준 고점: {snap['peak_ndx']:,.2f} ({snap['peak_date']})",
         f"현재 낙폭: <b>{snap['dd_pct']:.2f}%</b> (사이클 최악 {snap['max_dd_ep_pct']:.2f}%)",
         f"라쳇 허용 비중: <b>{snap['ratchet_weight_pct']:.1f}%</b> · {state['label']}",
-        f"30주 신고가 재진입: ${snap['breakout_qqq']:.2f} ({snap['breakout_pct_diff']:+.2f}%)",
+        f"30주 신고가 재진입: {snap['breakout_ndx']:,.2f} ({snap['breakout_pct_diff']:+.2f}%)",
         f"TQQQ: ${snap['tqqq_close']:.2f} ({snap['tqqq_1d_pct']:+.2f}%) | QLD: ${snap['qld_close']:.2f} ({snap['qld_1d_pct']:+.2f}%)",
         "※ 감축 10% DB 판정 및 추매 금지 여부는 PWA에서 확인하세요.",
     ]
@@ -580,9 +573,13 @@ def build_and_save(
     notify_telegram: bool = False,
     only_if_today: bool = False,
 ) -> dict[str, object]:
-    qqq_bars, qqq_src = ds.prepare_ticker_data(
-        SIGNAL_TICKER, data_dir=data_dir, range_str=range_str, refresh=refresh, offline=offline
-    )
+    if offline and not (data_dir / "NDX.csv").exists() and (data_dir / "stress" / "NDX.csv").exists():
+        ndx_bars = ds.load_bars_csv(data_dir / "stress" / "NDX.csv")
+        ndx_src = "cache(stress/offline)"
+    else:
+        ndx_bars, ndx_src = ds.prepare_ticker_data(
+            SIGNAL_TICKER, data_dir=data_dir, range_str=range_str, refresh=refresh, offline=offline
+        )
     tqqq_bars, tqqq_src = ds.prepare_ticker_data(
         "TQQQ", data_dir=data_dir, range_str=range_str, refresh=refresh, offline=offline
     )
@@ -590,10 +587,10 @@ def build_and_save(
         "QLD", data_dir=data_dir, range_str=range_str, refresh=refresh, offline=offline
     )
     payload = compute_ratchet_payload(
-        qqq_bars,
+        ndx_bars,
         tqqq_bars,
         qld_bars,
-        data_sources={SIGNAL_TICKER: qqq_src, "TQQQ": tqqq_src, "QLD": qld_src},
+        data_sources={SIGNAL_TICKER: ndx_src, "TQQQ": tqqq_src, "QLD": qld_src},
     )
 
     sig_path = out_dir / "data" / "signal.json"
@@ -643,13 +640,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     assert isinstance(state, dict)
     print(f"=== Ratchet 15-30/30 PWA 데이터 생성 완료 ({snap['date']}) ===")
     print(
-        f"QQQ: ${snap['qqq_close']:.2f} ({snap['qqq_1d_pct']:+.2f}%) | "
-        f"기준 고점: ${snap['peak_qqq']:.2f} ({snap['peak_date']}) | "
+        f"^NDX: {snap['ndx_close']:,.2f} ({snap['ndx_1d_pct']:+.2f}%) | "
+        f"기준 고점: {snap['peak_ndx']:,.2f} ({snap['peak_date']}) | "
         f"낙폭: {snap['dd_pct']:.2f}% (사이클 최악 {snap['max_dd_ep_pct']:.2f}%)"
     )
     print(
         f"라쳇 허용 비중: {snap['ratchet_weight_pct']:.1f}% [{state['label']}, {snap['streak_days']}일째] | "
-        f"30주 신고가: ${snap['breakout_qqq']:.2f} ({snap['breakout_pct_diff']:+.2f}%)"
+        f"30주 신고가: {snap['breakout_ndx']:,.2f} ({snap['breakout_pct_diff']:+.2f}%)"
     )
     print(
         f"TQQQ: ${snap['tqqq_close']:.2f} ({snap['tqqq_1d_pct']:+.2f}%) | "

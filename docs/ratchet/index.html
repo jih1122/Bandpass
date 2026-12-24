@@ -46,7 +46,7 @@
           <span class="badge neutral" id="hero-state-badge">대기</span>
         </div>
         <div class="hero-action" id="hero-action-text">불러오는 중...</div>
-        <p class="hero-reason" id="hero-reason-text">최신 QQQ 고점 대비 낙폭과 30주 신고가를 확인하고 있습니다.</p>
+        <p class="hero-reason" id="hero-reason-text">최신 ^NDX 고점 대비 낙폭과 30주 신고가를 확인하고 있습니다.</p>
 
         <div class="hero-metrics">
           <div class="metric-box">
@@ -125,8 +125,8 @@
         </div>
         <div class="kv-grid-2" style="margin-bottom:10px;">
           <div class="stat-tile">
-            <div class="label">QQQ 종가 (기준 고점)</div>
-            <div class="val num" id="sig-qqq-close">-</div>
+            <div class="label">^NDX 종가 (기준 고점)</div>
+            <div class="val num" id="sig-ndx-close">-</div>
             <div class="sub num" id="sig-peak-sub">고점 -</div>
           </div>
           <div class="stat-tile">
@@ -166,7 +166,7 @@
 
       <section class="card">
         <div class="card-header">
-          <h2 class="card-title">QQQ 기준 고점 대비 낙폭 (%)</h2>
+          <h2 class="card-title">^NDX 기준 고점 대비 낙폭 (%)</h2>
           <span class="small muted">▲매수 ▼매도</span>
         </div>
         <div class="chart-box tall">
@@ -178,7 +178,7 @@
       <section class="card">
         <div class="card-header">
           <h2 class="card-title" id="chart2-title">라쳇 허용 비중 (추매 금지 %)</h2>
-          <button type="button" class="btn btn-sm" id="btn-toggle-chart2">QQQ/고점 보기</button>
+          <button type="button" class="btn btn-sm" id="btn-toggle-chart2">^NDX/고점 보기</button>
         </div>
         <div class="chart-box">
           <canvas id="chart-secondary"></canvas>
@@ -204,7 +204,7 @@
             <thead>
               <tr>
                 <th>날짜</th>
-                <th>QQQ</th>
+                <th>^NDX</th>
                 <th>고점</th>
                 <th>낙폭%</th>
                 <th>라쳇%</th>
@@ -331,7 +331,7 @@
           <h2 class="card-title">실행 종목 · 전략 설정</h2>
         </div>
         <div style="margin-bottom:12px;">
-          <div class="small muted" style="font-weight:600;margin-bottom:5px;">실행 ETF 선택 (신호는 동일하게 QQQ 기준)</div>
+          <div class="small muted" style="font-weight:600;margin-bottom:5px;">실행 ETF 선택 (신호는 동일하게 ^NDX 기준)</div>
           <div class="seg-group cols-2" id="ticker-select-group">
             <button type="button" class="seg-btn active" data-ticker="TQQQ">TQQQ (3x 기본)</button>
             <button type="button" class="seg-btn" data-ticker="QLD">QLD (2x 완만형)</button>
@@ -375,7 +375,7 @@
             </label>
           </div>
           <div class="form-field">
-            <label for="ov-peak">개인 QQQ 기준 고점 ($)</label>
+            <label for="ov-peak">개인 ^NDX 기준 고점 (pt)</label>
             <input id="ov-peak" type="number" inputmode="decimal" step="0.01" min="0" placeholder="시장 고점 사용" />
           </div>
           <div class="form-field">
@@ -423,10 +423,10 @@
           <h2 class="card-title">확정 전략 규칙 요약</h2>
         </div>
         <ol class="guide-list">
-          <li><strong>탈출 곡선 (QQQ 수정종가 기준)</strong>: 고점 대비 <code>-15%</code>(100%) → <code>-30%</code>(0%), 위로 볼록 <code>1 - u²</code></li>
+          <li><strong>탈출 곡선 (^NDX 나스닥100 지수 종가)</strong>: 고점 대비 <code>-15%</code>(100%) → <code>-30%</code>(0%), 위로 볼록 <code>1 - u²</code></li>
           <li><strong>단방향 라쳇 (추매 금지)</strong>: 재진입 전까지 허용 비중은 최솟값만 유지하며 반등해도 <strong>절대 추매하지 않습니다</strong>.</li>
           <li><strong>감축 10% DB</strong>: 부분 감축 구간에서는 <code>현재 비중 - 라쳇 상한 ≥ 10%p</code>일 때만 매도(<code>0%</code> 완전 탈출 시 즉시 전량 매도)</li>
-          <li><strong>재진입</strong>: <code>QQQ</code> <strong>30주(150거래일) 신고가 돌파</strong> 시 전량 매수 & 고점·라쳇 상한 <code>100%</code> 초기화</li>
+          <li><strong>재진입</strong>: <code>^NDX</code> <strong>30주(150거래일) 신고가 돌파</strong> 시 전량 매수 & 고점·라쳇 상한 <code>100%</code> 초기화</li>
           <li><strong>현금 자산</strong>: 증권사 <strong>외화수시RP (USD)</strong>로 보유하며 이자는 <code>외화RP → RP 이자</code>로 기록</li>
         </ol>
       </section>

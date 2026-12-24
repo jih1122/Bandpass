@@ -1,4 +1,4 @@
-const CACHE_NAME = "ratchet-1530-v1";
+const CACHE_NAME = "ratchet-1530-v2";
 const SHELL_ASSETS = [
   "./",
   "./index.html",
